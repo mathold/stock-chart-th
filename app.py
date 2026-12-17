@@ -22,7 +22,9 @@ from __future__ import annotations
 import csv
 import hmac
 import os
+import re
 import time
+from urllib.parse import quote
 
 import pandas as pd
 import streamlit as st
@@ -255,6 +257,19 @@ def _symbol_groups(stamp: float, today: str) -> tuple[dict[str, list[str]], dict
 def symbol_groups() -> tuple[dict[str, list[str]], dict[str, str]]:
     stamp = os.path.getmtime(SYMBOLS_CSV) if os.path.exists(SYMBOLS_CSV) else 0.0
     return _symbol_groups(stamp, f"{d.now_bkk():%Y-%m-%d}")
+
+
+def thai_warrant(symbol: str) -> tuple[str, str] | None:
+    """EA-W1 / EA.W1 / EA-W1.BK → ("EA", "W1") · ไม่ใช่ warrant ไทย → None"""
+    m = re.fullmatch(r"([A-Z0-9&]+)[-.](W\d{1,2})(?:\.BK)?", symbol.strip().upper())
+    return (m[1], m[2]) if m else None
+
+
+def show_parent(parent: str) -> None:
+    """ปุ่ม "ดูหุ้นแม่" — ล้างช่องพิมพ์ด้วย ไม่งั้นค้างชื่อ warrant ไว้"""
+    st.session_state.typed = st.session_state._prev_typed = ""
+    st.session_state.symbol, st.session_state.market = parent, "TH"
+    ug.track()
 
 
 def candidates_for(symbol: str, market: str | None = None) -> list[str]:
@@ -500,6 +515,19 @@ if st.session_state.mysig and not mysig_unlocked():
     st.session_state.mysig = False
 
 symbol = st.session_state.symbol
+
+# warrant ไทย — Yahoo ไม่มีเลยสักตัว และวิดเจ็ตฝังของ TradingView ก็ไม่ให้โชว์หุ้นไทย
+# จึงส่งไปเปิดกราฟที่หน้าเว็บ TradingView แทน (ที่นั่นใช้จุด: EA.W1)
+if warrant := thai_warrant(symbol):
+    parent, w = warrant
+    st.info(f"**{parent}-{w}** เป็น warrant ไทย — แหล่งข้อมูลของแอปนี้ไม่มีกราฟ warrant "
+            "เปิดดูที่ TradingView ได้ฟรี ไม่ต้องล็อกอิน (ดีเลย์ 15 นาที)")
+    b1, b2, _ = st.columns([2, 2, 3])
+    b1.link_button(f"เปิดกราฟ {parent}-{w} ใน TradingView",
+                   "https://www.tradingview.com/chart/?interval=D&symbol="
+                   + quote(f"SET:{parent}.{w}", safe=""), type="primary", **_full(st.link_button))
+    b2.button(f"ดูหุ้นแม่ {parent} ในแอปนี้", on_click=show_parent, args=(parent,), **FULL_BTN)
+    st.stop()
 
 st.session_state.fetch_errors = []
 with st.spinner(f"กำลังดึงข้อมูล {symbol} ..."):
