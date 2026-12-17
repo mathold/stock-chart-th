@@ -88,6 +88,7 @@ input bool   StatusEnglish   = true;          // English text (Wine shows Thai a
 
 // ── แจ้งเตือน ── ป๊อปอัปในโปรแกรม / เข้าแอปมือถือ / อีเมล
 input string __s6__          = "--- Alerts ---";
+input bool   EnableAlerts    = false;         // Master switch - alerts OFF by default
 input bool   AlertOnSignal   = true;          // Alert on buy / sell signal
 input bool   AlertPopup      = true;          // Popup + sound in MT4
 input bool   AlertPush       = false;         // Push to MT4 mobile (set MetaQuotes ID)
@@ -304,7 +305,7 @@ int OnCalculate(const int rates_total,
          DrawStatus(close, rates_total);
      }
 
-   if(AlertOnSignal && prev_calculated > 0)
+   if(EnableAlerts && AlertOnSignal && prev_calculated > 0)
       CheckAlert(time, close, rates_total);
 
    return(rates_total);

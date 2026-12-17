@@ -41,6 +41,7 @@
 2. ก๊อป 3 ไฟล์ `MySignal*.mq4` ที่เป็น Indicator ลง `MQL4/Indicators`
    และ `MySignal_EA.mq4` ลง `MQL4/Experts`
 3. กลับมา MT4 → กด **F4** เปิด MetaEditor → เปิดไฟล์ทีละตัว → กด **F7** คอมไพล์
+   (บน Mac ไม่ต้องกดเองก็ได้ — `MT4/compile.sh` คอมไพล์ตรวจทุกไฟล์ให้ โดยไม่แตะ MT4 ที่เปิดอยู่)
    (ต้องขึ้น `0 errors` ถ้ามี error ให้ก๊อปข้อความมาบอกได้)
 4. กลับมา MT4 → หน้าต่าง **Navigator** คลิกขวา → **Refresh**
 5. ลากชื่ออินดิเคเตอร์จาก Navigator ใส่กราฟ
@@ -95,6 +96,8 @@ MT4 ไม่มีโหมด 4 ไทม์เฟรมในหน้าต�
 ---
 
 ## 5. แจ้งเตือนเข้ามือถือ
+
+> **MySignal ปิดแจ้งเตือนไว้เป็นค่าเริ่มต้น** (ตั้งแต่ 1 ธ.ค. 2569) — อยากให้เตือนต้องตั้งอินพุต `EnableAlerts = true` ก่อน
 
 1. ลงแอป **MetaTrader 4** บนมือถือ → เมนู Settings > Messages → ก๊อป **MetaQuotes ID**
 2. MT4 บนคอม → **Tools > Options > Notifications** → ติ๊ก Enable Push Notifications
