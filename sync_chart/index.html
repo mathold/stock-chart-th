@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: Arial, sans-serif; }
+  #wrap { position: relative; width: 100%; height: 100%; }
+  #gd { position: absolute; inset: 0; }
+  #ov { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .band { position: absolute; background: rgba(255,152,0,.20); border: 1px solid rgba(230,110,0,.95);
+          border-width: 0 1px; box-sizing: border-box; min-width: 2px; }
+  .chip { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; font-size: 11px;
+          background: #E66E00; color: #fff; padding: 2px 6px; border-radius: 4px; }
+  .none { background: #666; }
+  .old  { position: absolute; transform: translate(-100%, -100%); white-space: nowrap; font-size: 10px;
+          background: #5B3FA8; color: #fff; padding: 2px 6px; border-radius: 4px; }
+  #reset { position: absolute; top: 4px; left: 42%; display: none; font-size: 13px; padding: 5px 12px;
+           border: 1px solid #E66E00; border-radius: 6px; background: #fff; color: #B85600; cursor: pointer; }
+  #msg { position: absolute; top: 45%; width: 100%; text-align: center; color: #888; }
+</style></head>
+<body><div id="wrap"><div id="gd"></div><div id="ov"></div>
+<button id="reset">✕ ล้าง / กลับไปล่าสุด</button><div id="msg">กำลังโหลดกราฟ...</div></div>
+<script>
+// กราฟ 4 จอที่ชี้ช่วงเวลาเดียวกันทุกช่อง
+// เมาส์ชี้ = ขีดชั่วคราว · แตะ/คลิก = ปักค้าง + เลื่อนช่องอื่นไปหาช่วงนั้น
+// ช่วงที่อยู่นอกแท่งที่โหลดมา ส่งกลับไปให้ Python ตัดหน้าต่างข้อมูลใหม่ (ดู sync_chart.py)
+var gd = document.getElementById('gd'), ov = document.getElementById('ov'),
+    btn = document.getElementById('reset');
+var P = [], args = null, pin = null, hover = null, lastFig = null, lastSym = null, bound = false, ready = null;
+
+function post(type, data) {
+  window.parent.postMessage(Object.assign({isStreamlitMessage: true, type: type}, data), '*');
+}
+function send(v) {
+  v.nonce = Date.now();
+  post('streamlit:setComponentValue', {value: v, dataType: 'json'});
+}
+function load(src) {
+  return new Promise(function (ok, bad) {
+    var s = document.createElement('script');
+    s.src = src; s.onload = ok; s.onerror = bad; document.head.appendChild(s);
+  });
+}
+
+// แท่งของช่อง p ที่ตรงกับช่วง t = {s, e} → [ตัวแรก, ตัวสุดท้าย] หรือ null
+function match(p, t) {
+  var last = t.e - 1, a = -1, b = -1, i;
+  for (i = 0; i < p.s.length; i++)                       // แท่งใหญ่กว่า/เท่ากัน ที่ครอบปลายช่วง
+    if (p.s[i] <= last && last < p.e[i] && p.e[i] - p.s[i] >= t.e - t.s) return [i, i];
+  for (i = 0; i < p.s.length; i++)                       // แท่งเล็กกว่า ที่จบภายในช่วง
+    if (p.e[i] - 1 >= t.s && p.e[i] - 1 <= last) { if (a < 0) a = i; b = i; }
+  if (a >= 0) return [a, b];
+  for (i = p.s.length - 1; i >= 0; i--)                  // ไม่มีพอดี → แท่งที่คาบเกี่ยว
+    if (p.s[i] < t.e && p.e[i] > t.s) return [i, i];
+  return null;
+}
+// ช่วงนี้มีข้อมูลเต็มกว่านี้นอกหน้าต่างที่โหลดมาไหม
+function cut(p, t) {
+  if (t.e <= p.min || t.s >= p.max) return false;        // ไม่มีข้อมูลช่วงนั้นเลย
+  var lo = Math.max(t.s, p.min), hi = Math.min(t.e, p.max);
+  return lo < p.s[0] || hi > p.e[p.e.length - 1];
+}
+
+function ax(n) { return gd._fullLayout['xaxis' + (n === 1 ? '' : n)]; }
+function ay(n) { return gd._fullLayout['yaxis' + (n === 1 ? '' : n)]; }
+function cat(p, i) { return ax(p.axis)._categories.indexOf(p.x[i]); }
+function fmt(v) { return v.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+function add(cls, st, text) {
+  var el = document.createElement('div'); el.className = cls;
+  for (var k in st) el.style[k] = st[k] + 'px';
+  if (text) el.textContent = text;
+  ov.appendChild(el); return el;
+}
+
+function draw() {
+  ov.textContent = '';
+  if (!gd._fullLayout) return;
+  var t = hover || pin, old = P.some(function (p) { return p.shifted; });
+  btn.style.display = pin || old ? 'block' : 'none';
+  P.forEach(function (p) {
+    var xa = ax(p.axis), y1 = ay(p.axis), y3 = ay(p.axis + 4);
+    if (!xa || !y1 || !y3 || !p.x.length) return;
+    var L = xa._offset, R = L + xa._length, top = y1._offset, bot = y3._offset + y3._length,
+        base = y1._offset + y1._length - 3;
+    if (p.shifted) add('old', {left: R - 3, top: base}, 'ย้อนหลัง ถึง ' + p.lab[p.lab.length - 1]);
+    if (!t) return;
+    var m = match(p, t);
+    if (!m) {
+      add('chip none', {left: (L + R) / 2, top: base},
+          cut(p, t) ? 'อยู่นอกจอ — แตะเพื่อเลื่อนไป' : 'ไม่มีข้อมูลช่วงนี้');
+      return;
+    }
+    var a = L + xa.l2p(cat(p, m[0]) - .5), b = L + xa.l2p(cat(p, m[1]) + .5);
+    if (b < L || a > R) {
+      add('chip none', {left: (L + R) / 2, top: base}, 'อยู่นอกจอ — แตะเพื่อเลื่อนไป'); return;
+    }
+    a = Math.max(a, L); b = Math.min(b, R);
+    add('band', {left: a, top: top, width: Math.max(b - a, 2), height: bot - top});
+    var n = m[1] - m[0] + 1;
+    var c = add('chip', {left: 0, top: base}, n === 1
+      ? p.lab[m[0]] + ' · ปิด ' + fmt(p.c[m[0]])
+      : p.lab[m[0]] + ' – ' + p.lab[m[1]] + ' · ' + n + ' แท่ง');
+    var w = c.offsetWidth / 2 + 2;
+    c.style.left = Math.min(Math.max((a + b) / 2, L + w), R - w) + 'px';
+    if (p.shifted) c.style.top = (base - 20) + 'px';
+  });
+}
+
+// จุดที่แตะ → ช่วงเวลาของแท่งนั้น
+function pick(ev) {
+  var pt = ev.points && ev.points[0]; if (!pt || !pt.xaxis) return null;
+  var n = +(pt.xaxis._id.slice(1) || 1);
+  for (var k = 0; k < P.length; k++) {
+    var d = n - P[k].axis;
+    if (d === 0 || d === 2 || d === 4) {
+      var i = P[k].x.indexOf(pt.x);
+      return i < 0 ? null : {tf: P[k].tf, s: P[k].s[i], e: P[k].e[i]};
+    }
+  }
+  return null;
+}
+
+// เลื่อนช่องที่มีแท่งอยู่แล้วแต่ผู้ใช้ลากจนตกขอบ
+function bringIntoView() {
+  var up = {};
+  P.forEach(function (p) {
+    var m = p.tf !== pin.tf && match(p, pin); if (!m) return;
+    var xa = ax(p.axis), r = xa.range, a = cat(p, m[0]), b = cat(p, m[1]);
+    if (a >= r[0] && b <= r[1]) return;
+    var w = r[1] - r[0], mid = (a + b) / 2;
+    up[xa._name + '.range'] = [mid - w / 2, mid + w / 2];
+  });
+  if (Object.keys(up).length) Plotly.relayout(gd, up);
+}
+
+function bind() {
+  bound = true;
+  gd.on('plotly_hover', function (ev) { hover = pick(ev); draw(); });
+  gd.on('plotly_unhover', function () { hover = null; draw(); });
+  gd.on('plotly_click', function (ev) {
+    var t = pick(ev); if (!t) return;
+    pin = t; hover = null;
+    var far = P.filter(function (p) { return p.tf !== t.tf && cut(p, t); })
+               .map(function (p) { return p.tf; });
+    bringIntoView(); draw();
+    if (far.length) send({symbol: args.symbol, s: t.s, e: t.e, shift: far});
+  });
+  gd.on('plotly_afterplot', draw);
+  gd.on('plotly_relayouting', function () { hover = null; draw(); });
+}
+
+btn.onclick = function () {
+  var old = P.some(function (p) { return p.shifted; }), up = {};
+  pin = hover = null;
+  P.forEach(function (p) { up[ax(p.axis)._name + '.autorange'] = true; });
+  Plotly.relayout(gd, up); draw();
+  if (old) send({symbol: args.symbol, reset: true});
+};
+
+function render(a) {
+  args = a;
+  if (a.symbol !== lastSym) { pin = hover = null; lastSym = a.symbol; }
+  if (a.fig === lastFig) return;
+  lastFig = a.fig; P = a.panels;
+  var f = JSON.parse(a.fig);
+  document.body.style.background = f.layout.paper_bgcolor || '#fff';
+  Plotly.react(gd, f.data, f.layout, {scrollZoom: true, displaylogo: false, responsive: true})
+    .then(function () {
+      document.getElementById('msg').style.display = 'none';
+      if (!bound) bind();
+      draw();
+    });
+}
+
+window.addEventListener('message', function (e) {
+  if (e.source !== window.parent || !e.data || e.data.type !== 'streamlit:render') return;
+  var a = e.data.args;
+  // CDN ก่อน (บีบอัด + เบราว์เซอร์จำไว้) ไม่ได้ค่อยใช้ไฟล์ที่แอปเสิร์ฟเอง — เวอร์ชันเดียวกัน
+  ready = ready || load('https://cdn.plot.ly/plotly-' + a.version + '.min.js')
+    .catch(function () { return load('plotly.min.js'); });
+  ready.then(function () { render(a); }).catch(function () {
+    document.getElementById('msg').textContent = 'โหลดกราฟไม่สำเร็จ ลองรีเฟรชหน้าเว็บ';
+  });
+});
+post('streamlit:componentReady', {apiVersion: 1});
+</script></body></html>

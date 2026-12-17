@@ -31,6 +31,7 @@ import streamlit as st
 
 import analytics as an
 import my_signal as ms
+import sync_chart as sc
 import usage as ug
 import thai_stock_dashboard as d
 
@@ -123,6 +124,14 @@ st.markdown(f"""
   [data-testid="stPlotlyChart"], [data-testid="stPlotlyChart"] > div {{
       height: {CHART_H} !important;
   }}
+  /* กราฟ 4 จออยู่ใน iframe ของ sync_chart.py — คุมความสูงแบบเดียวกัน */
+  .stElementContainer:has(iframe[title*="sync_chart"]) {{
+      height: {CHART_H} !important;
+      flex: 0 0 {CHART_H} !important;
+      max-height: none !important;
+  }}
+  .stElementContainer:has(iframe[title*="sync_chart"]) > div,
+  iframe[title*="sync_chart"] {{ height: {CHART_H} !important; }}
   /* ดรอปดาวน์ยาวขึ้น — ของเดิมโชว์ได้ 7 บรรทัดพอดี กลุ่มที่ 8 (Bond) เลยตกขอบ
      จนดูเหมือนไม่มี ต้องเลื่อนในกล่องเล็ก ๆ ซึ่งบน iPad ทำยาก */
   div[role="listbox"] {{ max-height: 62vh !important; }}
@@ -330,6 +339,25 @@ def one_panel(cand: str, tf: str, daily: pd.DataFrame) -> pd.DataFrame:
     return d.to_period(daily, rule)
 
 
+def sync_windows(panels: dict, cand: str, bars: int) -> dict:
+    """เลื่อนช่องที่ผู้ใช้แตะย้อนไปหา (ดู sync_chart.py) — พังก็แค่โชว์ล่าสุดตามเดิม"""
+    try:
+        at = sc.take_click(cand)
+        return {tf: sc.window(df, tf, cand, at.get(tf), bars) for tf, df in panels.items()}
+    except Exception:                                       # noqa: BLE001
+        return panels
+
+
+def sync_meta(full: dict, shown: dict, cand: str, bars: int) -> None:
+    """เตรียมเวลาเริ่ม/จบของทุกแท่งให้เบราว์เซอร์จับคู่ข้ามช่อง"""
+    try:
+        st.session_state._sync_panels = [
+            sc.panel_meta(full[tf], df, tf, cand, i, bars, d.label_axis(df.tail(bars).index, tf))
+            for i, (tf, df) in enumerate(shown.items()) if df is not None and not df.empty]
+    except Exception:                                       # noqa: BLE001
+        st.session_state._sync_panels = None                # ถอยไปใช้ st.plotly_chart
+
+
 def build(symbol: str, market: str | None = None, full_tf: str | None = None,
           ribbon: bool = False, mysig: bool = False, log: bool = False):
     """คืน (figure, สัญลักษณ์ที่ใช้ได้, ข้อมูลครบไหม) หรือ None ถ้าไม่มีข้อมูลเลย
@@ -376,13 +404,16 @@ def build(symbol: str, market: str | None = None, full_tf: str | None = None,
         "Week": d.to_period(daily, "W-FRI"),
         "Month": d.to_period(daily, "ME"),
     }
+    full, panels = panels, sync_windows(panels, cand, ms.BARS if mysig else d.BARS)
     if mysig:
         try:
-            return (ms.build_figure(name, panels, height=None, log=log),
-                    cand, not intraday.empty)
+            fig = ms.build_figure(name, panels, height=None, log=log)
+            sync_meta(full, panels, cand, ms.BARS)
+            return (fig, cand, not intraday.empty)
         except Exception as e:                              # noqa: BLE001
             st.session_state.setdefault("fetch_errors", []).append(
                 f"โหมด My Signal: {type(e).__name__} — {e}")
+    sync_meta(full, panels, cand, d.BARS)
     return (d.build_figure(name, panels, height=None, ribbon=ribbon,
                           log=log),
             cand, not intraday.empty)
@@ -506,6 +537,7 @@ ug.flush()
 # แถวเลือกไทม์เฟรม — โผล่เฉพาะโหมดเต็มจอ
 full_tf = None
 if st.session_state.fullscreen:
+    st.session_state._sync_at = {}      # กลับมา 4 จอแล้วเริ่มที่แท่งล่าสุดใหม่
     full_tf = st.radio("ไทม์เฟรม", FULL_TFS, key="full_tf",
                        index=FULL_TFS.index("Day"), horizontal=True,
                        label_visibility="collapsed")
@@ -554,9 +586,17 @@ if fig is None:                     # เต็มจอ: หุ้นตัว�
                "ลองเลือกไทม์เฟรมอื่น (intraday ของบางตัว Yahoo ไม่มีให้)")
     st.stop()
 
-st.plotly_chart(fig, **FULL_CHART, config={
-    "scrollZoom": True, "displaylogo": False, "responsive": True,
-})
+synced = False
+if not full_tf and st.session_state.get("_sync_panels"):
+    try:
+        sc.show(fig, used, st.session_state._sync_panels)
+        synced = True
+    except Exception:                                       # noqa: BLE001
+        pass                            # component ใช้ไม่ได้ → กราฟแบบเดิม ไม่ปล่อยให้จอแดง
+if not synced:
+    st.plotly_chart(fig, **FULL_CHART, config={
+        "scrollZoom": True, "displaylogo": False, "responsive": True,
+    })
 
 # รวมเป็นบรรทัดเดียว — ทุก px ที่ประหยัดได้ตรงนี้คือความสูงที่กราฟได้เพิ่ม
 note = f"สัญลักษณ์: `{used}` · ณ {d.now_bkk():%d/%m/%Y %H:%M} น. (เวลาไทย)"
