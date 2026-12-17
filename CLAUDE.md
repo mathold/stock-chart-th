@@ -40,6 +40,9 @@ Streamlit Cloud watch branch `main` อยู่ — **แก้ในเคร�
 | `analytics_appscript.gs` | โค้ดฝั่ง Google Sheet — เอาไปวางใน Extensions > Apps Script (ไม่ได้ใช้ตอนรัน) |
 | `ANALYTICS_SETUP.md` | คู่มือตั้งตัวนับ 5 ขั้นตอน |
 | `requirements.txt` | Streamlit Cloud ติดตั้งจากไฟล์นี้ |
+| `คู่มือ My Signal.pdf` · `My Signal - สรุปวิธีใช้.png` | คู่มือโหมด My Signal (ฉบับเต็ม 8 หน้า / สรุปหน้าเดียว) |
+
+**repo เป็น public** — `ทีเฟก/` · `รายงาน/` · `สถานะล่าสุด.md` เป็นเอกสารส่วนตัว อยู่ใน `.gitignore` ห้าม `git add -f`
 
 รันในเครื่อง (venv อยู่ที่ `.venv`, ไม่เข้า git):
 
