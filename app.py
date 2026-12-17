@@ -22,6 +22,7 @@ from __future__ import annotations
 import csv
 import hmac
 import os
+import time
 
 import pandas as pd
 import streamlit as st
@@ -48,16 +49,21 @@ GROUP_MARKET = {"SET50": "TH", "SET100": "TH", "mai": "TH",
                 "Commodity": "Raw", "Index": "Raw", "Bond": "Raw"}
 
 # ดัชนี: ชื่อสัญลักษณ์บน Yahoo ไม่แน่นอน ลองไล่ทีละตัวจนกว่าจะเจอข้อมูล
-# ⚠ สิงหาคม 2026 Yahoo ไม่ให้ข้อมูลย้อนหลังของ "ดัชนีไทย" อีกแล้ว
-#   ทดสอบเองบนเว็บจริง: ^SET.BK · SET.BK · ^SET50.BK ว่างเปล่าหมด
-#   (หน้าเว็บของ Yahoo ยังมีอยู่ แต่ API คืนข้อมูลเปล่า อย่าเชื่อแค่ว่ามีหน้า)
-#   เหลือแต่หลักทรัพย์จริงที่ยังดึงได้ เช่น TDEX.BK (ETF ตาม SET50)
+# ⚠ ตั้งแต่ ส.ค. 2026 Yahoo ไม่ให้ "แท่งวัน" ของดัชนีไทย แต่แท่ง 60 นาทียังมี
+#   d.fetch_daily() จึงประกอบแท่งวันจากรายชั่วโมงให้เอง (ย้อนหลัง ~3 ปี)
+#   ถ้าวันหนึ่งรายชั่วโมงหายไปด้วย จะตกไปใช้กองทุน TDEX.BK (ดู INDEX_PROXIES)
 #
-# จึงไล่ลองดัชนีจริงก่อน เผื่อวันหนึ่ง Yahoo เอากลับมา แล้วค่อยตกไป ETF
 # ตัวไหนได้ข้อมูลจริงจะโชว์ใต้กราฟในบรรทัด "สัญลักษณ์:" เสมอ ผู้ใช้จะได้รู้ว่ากำลังดูอะไร
 INDEX_TARGETS = {
-    "SET": ["^SET.BK", "SET.BK", "^SETI", "^SET", "TDEX.BK", "THD"],
-    "SET50": ["^SET50.BK", "SET50.BK", "^SET50", "TDEX.BK"],
+    "SET": ["^SET.BK", "TDEX.BK", "THD"],
+    "SET50": ["^SET50.BK", "TDEX.BK"],
+}
+
+# กองทุนที่ใช้แทนดัชนี — ราคาเป็น "ราคาหน่วยลงทุน" ไม่ใช่ระดับดัชนี (TDEX ~10 บาท)
+# ต้องบอกที่หัวกราฟเสมอ ไม่งั้นเห็นคำว่า SET คู่กับ 9.77 แล้วเข้าใจผิด
+INDEX_PROXIES = {
+    "TDEX.BK": "TDEX (กองทุนตาม SET50)",
+    "THD": "THD (กองทุนหุ้นไทย MSCI · ดอลลาร์)",
 }
 
 st.set_page_config(page_title="กราฟหุ้นไทย", page_icon="📈",
@@ -166,7 +172,15 @@ FULL_BTN = _full(st.button)
 
 @st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
 def _cached_daily(ticker: str) -> pd.DataFrame:
-    return d.fetch_daily(ticker)
+    df = d.fetch_daily(ticker)
+    if len(df) < 5 and (d.is_thai_index(ticker) or ticker in INDEX_PROXIES):
+        # Yahoo ตอบว่างชั่วคราวเป็นระยะ (yfinance ไม่โยน error ให้) — ลองซ้ำหนึ่งครั้ง
+        # ยังว่างอีกให้โยน error เพื่อไม่ให้ผลว่างโดน cache ค้าง 15 นาที
+        time.sleep(1)
+        df = d.fetch_daily(ticker)
+        if len(df) < 5:
+            raise RuntimeError("Yahoo ไม่ส่งข้อมูลมาชั่วคราว")
+    return df
 
 
 @st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
@@ -260,6 +274,27 @@ def candidates_for(symbol: str, market: str | None = None) -> list[str]:
     return [f"{s}.BK", s, f"{s}-USD"]
 
 
+def index_gaps(ticker: str, days: int = 10) -> list[str]:
+    """วันทำการล่าสุดที่ดัชนีไม่มีแท่ง — เทียบกับวันที่ TDEX มีซื้อขาย
+
+    Yahoo ทำแท่งดัชนีหายบางวัน (เจอ 16/12/2026) แกน X เป็นข้อความจึงมองไม่เห็นช่องว่าง
+    """
+    idx, ref = load_daily(ticker), load_daily("TDEX.BK")
+    if idx.empty or ref.empty:
+        return []
+    have = {t.date() for t in idx.index}
+    return [f"{t:%d/%m}" for t in ref.index[-days:]
+            if t.date() not in have and t.date() < d.now_bkk().date()]
+
+
+def chart_name(symbol: str, cand: str) -> str:
+    """ชื่อบนหัวกราฟ — ปุ่ม SET/SET50 ที่ตกไปใช้กองทุน ต้องขึ้นชื่อกองทุนแทนชื่อดัชนี"""
+    s = symbol.upper()
+    if s in INDEX_TARGETS and cand in INDEX_PROXIES:
+        return f"{INDEX_PROXIES[cand]} แทนดัชนี {s}"
+    return s
+
+
 def one_panel(cand: str, tf: str, daily: pd.DataFrame) -> pd.DataFrame:
     """ข้อมูลของไทม์เฟรมเดียว (ใช้ในโหมดเต็มจอ)
 
@@ -293,18 +328,19 @@ def build(symbol: str, market: str | None = None, full_tf: str | None = None,
     else:
         return None
 
+    name = chart_name(symbol, cand)
     if full_tf:
         df = one_panel(cand, full_tf, daily)
         if df is None or df.empty:
             return (None, cand, False)
         if mysig:
             try:
-                return (ms.build_single_figure(symbol.upper(), df, full_tf,
+                return (ms.build_single_figure(name, df, full_tf,
                                                height=None, log=log), cand, True)
             except Exception as e:                          # noqa: BLE001
                 st.session_state.setdefault("fetch_errors", []).append(
                     f"โหมด My Signal: {type(e).__name__} — {e}")
-        return (d.build_single_figure(symbol.upper(), df, full_tf,
+        return (d.build_single_figure(name, df, full_tf,
                                       height=None, ribbon=ribbon, log=log),
                 cand, True)
 
@@ -320,12 +356,12 @@ def build(symbol: str, market: str | None = None, full_tf: str | None = None,
     }
     if mysig:
         try:
-            return (ms.build_figure(symbol.upper(), panels, height=None, log=log),
+            return (ms.build_figure(name, panels, height=None, log=log),
                     cand, not intraday.empty)
         except Exception as e:                              # noqa: BLE001
             st.session_state.setdefault("fetch_errors", []).append(
                 f"โหมด My Signal: {type(e).__name__} — {e}")
-    return (d.build_figure(symbol.upper(), panels, height=None, ribbon=ribbon,
+    return (d.build_figure(name, panels, height=None, ribbon=ribbon,
                           log=log),
             cand, not intraday.empty)
 
@@ -489,6 +525,14 @@ st.plotly_chart(fig, **FULL_CHART, config={
 
 # รวมเป็นบรรทัดเดียว — ทุก px ที่ประหยัดได้ตรงนี้คือความสูงที่กราฟได้เพิ่ม
 note = f"สัญลักษณ์: `{used}` · ณ {d.now_bkk():%d/%m/%Y %H:%M} น. (เวลาไทย)"
+if symbol.upper() in INDEX_TARGETS and used in INDEX_PROXIES:
+    note += (f" · **ไม่ใช่ระดับดัชนี {symbol.upper()}** — Yahoo ไม่มีข้อมูลดัชนีไทย "
+             "จึงใช้ราคากองทุนแทน ดูทิศทางได้ แต่ตัวเลขเทียบกับดัชนีไม่ได้")
+elif d.is_thai_index(used):
+    note += " · แท่งวัน/สัปดาห์/เดือนรวมจากรายชั่วโมง ย้อนหลังได้ราว 3 ปี ค่าปิดอาจต่างจากทางการเล็กน้อย"
+    gaps = index_gaps(used)
+    if gaps:
+        note += f" · **Yahoo ไม่มีข้อมูลดัชนีวันที่ {', '.join(gaps)}**"
 if not has_data and not full_tf:
     note += " · ไม่มี intraday ช่องแรกจึงว่าง"
 if st.session_state.mysig:

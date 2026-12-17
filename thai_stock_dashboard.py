@@ -130,7 +130,31 @@ def fetch_daily(ticker: str) -> pd.DataFrame:
 
     df = yf.download(ticker, period="20y", interval="1d",
                      auto_adjust=False, progress=False)
-    return _flatten(df) if not df.empty else df
+    df = _flatten(df) if not df.empty else df
+    if len(df) < 5 and is_thai_index(ticker):
+        return daily_from_hourly(ticker)
+    return df
+
+
+def is_thai_index(ticker: str) -> bool:
+    """^SET.BK · ^SET50.BK · ^SET100.BK"""
+    t = ticker.upper()
+    return t.startswith("^") and t.endswith(".BK")
+
+
+def daily_from_hourly(ticker: str) -> pd.DataFrame:
+    """แท่งวันของดัชนีไทย ประกอบจากแท่งรายชั่วโมง
+
+    ตั้งแต่ ส.ค. 2026 Yahoo ไม่ให้แท่งวันของดัชนีไทยแล้ว (ได้แค่วันล่าสุดแท่งเดียว)
+    แต่แท่ง 60 นาทียังมีย้อนหลัง ~730 วันทำการ (ราว 3 ปี) จึงรวมเอง
+    ดัชนีไม่มีวอลุ่ม (เป็น 0) — DE / MCD ถอยไปคิดจากราคาล้วนอยู่แล้ว
+    """
+    df = fetch_intraday(ticker, 60)
+    if df.empty:
+        return df
+    if df.index.tz is not None:
+        df.index = df.index.tz_localize(None)       # ให้เหมือนแท่งวันปกติที่ไม่มีโซนเวลา
+    return to_period(df, "D")
 
 
 def to_period(daily: pd.DataFrame, rule: str) -> pd.DataFrame:
