@@ -78,24 +78,25 @@ function ax(n) { return gd._fullLayout['xaxis' + (n === 1 ? '' : n)]; }
 function ay(n) { return gd._fullLayout['yaxis' + (n === 1 ? '' : n)]; }
 function cat(p, i) { return ax(p.axis)._categories.indexOf(p.x[i]); }
 function fmt(v) { return v.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
-// ค่าของเส้นชื่อ name (MACD / Signal / RSI7) ในแถวที่ off ของช่อง p — โหมด My Signal ไม่มี ได้ null
+// ค่าของเส้นชื่อ name (เช่น RSI7) ในแถวที่ off ของช่อง p — โหมด My Signal ไม่มี ได้ null
 function line(p, off, name, i) {
   var id = 'x' + (p.axis + off), t = gd._fullData.filter(function (d) {
     return d.type === 'scatter' && d.xaxis === id && d.name.indexOf(name) === 0; })[0];
   var v = t && t.y && t.y[i];
   return typeof v === 'number' && isFinite(v) ? v : null;
 }
+// ช่วงหลายแท่งแบบสั้น: วันเดียวกัน = 14/08/26 10:00–16:00 · ข้ามวัน = ตัดเวลาออก
+function range(x, y) {
+  x = x.split(' '); y = y.split(' ');
+  return x[1] && x[0] === y[0] ? x[0] + ' ' + x[1] + '–' + y[1] : x[0] + ' – ' + y[0];
+}
 function info(p, a, b) {
   var hi = -Infinity, lo = Infinity, i, n = b - a + 1;
   for (i = a; i <= b; i++) { hi = Math.max(hi, p.h[i]); lo = Math.min(lo, p.l[i]); }
-  var out = (n === 1 ? p.lab[a] : p.lab[a] + ' – ' + p.lab[b] + ' (' + n + ' แท่ง)') +
+  var out = (n === 1 ? p.lab[a] : range(p.lab[a], p.lab[b]) + ' (' + n + ' แท่ง)') +
     '  O ' + fmt(p.o[a]) + '  H ' + fmt(hi) + '  L ' + fmt(lo) + '  C ' + fmt(p.c[b]);
-  if (n === 1) {
-    var m = line(p, 2, 'MACD', a), g = line(p, 2, 'Signal', a), r = line(p, 4, 'RSI', a);
-    if (m !== null) out += '  MACD ' + m.toFixed(3);
-    if (g !== null) out += '  SIG ' + g.toFixed(3);
-    if (r !== null) out += '  RSI ' + r.toFixed(1);
-  }
+  var r = line(p, 4, 'RSI', b);      // หลายแท่ง = ค่าของแท่งสุดท้าย · ไม่ใส่ MACD (ผู้ใช้สั่ง 17/12/2026)
+  if (r !== null) out += '  RSI ' + r.toFixed(1);
   return out;
 }
 function add(cls, st, text) {
