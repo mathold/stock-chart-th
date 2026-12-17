@@ -112,6 +112,11 @@ def fetch_intraday(ticker: str, minutes: int = 120) -> pd.DataFrame:
     df = yf.download(ticker, period="730d", interval="60m",
                      auto_adjust=False, progress=False)
     if df.empty:
+        # หุ้นที่เพิ่งเข้า/เปลี่ยนชื่อย่อ (เช่น STECON) ขอ 730d แล้ว Yahoo คำนวณวันเริ่ม
+        # เกินเพดานของตัวเองจนปฏิเสธทั้งก้อน — ขอสั้นลงแล้วได้ปกติ
+        df = yf.download(ticker, period="1y", interval="60m",
+                         auto_adjust=False, progress=False)
+    if df.empty:
         return df
     df = _flatten(df)
 

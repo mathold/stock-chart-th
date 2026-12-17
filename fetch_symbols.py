@@ -12,7 +12,7 @@
   1. ลองเรียก API ของ SET ทีละกลุ่ม
   2. กลุ่มไหนไม่สำเร็จ ใช้รายชื่อสำรองในไฟล์นี้ (FALLBACK)
 
-ผลลัพธ์ symbols.csv มี 2 คอลัมน์: symbol, group
+ผลลัพธ์ symbols.csv มี 5 คอลัมน์: symbol, group, name, from, until (from/until ว่าง = ไม่จำกัด)
 
 ⚠ รายชื่อสำรองด้านล่าง **ต้องตรวจสอบก่อนใช้จริง**
   SET50/SET100 ทบทวนทุก 6 เดือน (รอบ ม.ค. และ ก.ค.) · mai มีบริษัทเข้า/ออกตลอด
@@ -64,29 +64,45 @@ HEADERS = {
 }
 
 # ── รายชื่อสำรอง — แก้ได้ตามรอบทบทวนล่าสุด ──────────────────────────────
+# SET50  : PDF ทางการรอบ H1/2026 + ประกาศเข้า-ออกรอบ H2/2026 และ H1/2027
+# SET100 : องค์ประกอบจริงจาก SET ณ 15/12/2026 + ประกาศรอบ H1/2027
+# ลิสต์รวมทั้งตัวที่กำลังจะเข้าและกำลังจะออก — ช่วงเวลาของแต่ละตัวอยู่ใน DATES ข้างล่าง
 
 FALLBACK = {
     "SET50": """
-AOT ADVANC AWC BANPU BBL BCP BDMS BEM BGRIM BH BTS CBG CENTEL CPALL CPAXT CPF CPN
-CRC DELTA EA GLOBAL GPSC GULF HMPRO IVL KBANK KCE KTB KTC LH MINT MTC OR OSP PTT
-PTTEP PTTGC RATCH SAWAD SCB SCC SCGP TIDLOR TISCO TLI TOP TRUE TTB TU WHA
+ADVANC AOT AWC BANPU BBL BCP BDMS BEM BH BJC CBG CCET CENTEL COM7 CPALL CPF CPN
+CRC DELTA EGCO GPSC GULF HMPRO IRPC IVL KBANK KCE KKP KTB KTC LH MINT MRDIYT MTC
+OR OSP PTT PTTEP PTTGC RATCH SCB SCC SCGP SPRC TCAP TFG THAI TIDLOR TISCO TLI TOP
+TRUE TTB TU WHA
 """.split(),
 
     "SET100": """
-AAV ADVANC AMATA AOT AWC BA BAM BANPU BBL BCH BCP BCPG BDMS BEM BGRIM BH BJC BLA
-BTS CBG CENTEL CHG CK CKP COM7 CPALL CPAXT CPF CPN CRC DELTA DOHOME EA EGCO ERW
-GFPT GLOBAL GPSC GULF GUNKUL HANA HMPRO ICHI IRPC ITC IVL JMART JMT KBANK KCE KKP
-KTB KTC LH M MEGA MINT MTC OR OSP PLANB PRM PSL PTG PTT PTTEP PTTGC QH RATCH RCL
-SAWAD SCB SCC SCCC SCGP SIRI SJWD SNNP SPALI SPRC STA STEC STGT SUPER TASCO TCAP
-TIDLOR TIPH TISCO TLI TOA TOP TQM TRUE TTB TTW TU TVO VGI WHA WHAUP
+AAV ADVANC AEONTS AMATA AOT AP AURA AWC BA BAM BANPU BBL BCH BCP BCPG BDMS BEM
+BGRIM BH BJC BLA BTG BTS CBG CCET CENTEL CHG CK COM7 CPALL CPF CPN CRC DELTA
+DOHOME EA EGCO ERW GFPT GLOBAL GPSC GST GULF GUNKUL HANA HMPRO ICHI IRPC IVL JMART
+JMT KBANK KCE KKP KTB KTC LH M MBK MEGA MINT MOSHI MRDIYT MTC OR OSP PLANB PR9 PRM
+PSL PTG PTT PTTEP PTTGC QH RATCH RCL SAWAD SCB SCC SCGP SIRI SPALI SPRC STA STECON
+STGT STPI TASCO TCAP TFG THAI TIDLOR TISCO TLI TOA TOP TRUE TTB TTW TU VGI WHA
+WHAUP
 """.split(),
 
-    # ตรวจแล้วว่า Yahoo มีข้อมูลราคาครบทุกตัว (16/08/2026)
-    # แต่ "อยู่ตลาด mai จริงไหม" ยังต้องตรวจกับ set.or.th อีกที
+    # องค์ประกอบดัชนี mai จาก Investing.com (17/12/2026) จับคู่ชื่อย่อกับ Yahoo แล้ว
+    # SET บล็อกการดึงอัตโนมัติ จึงยังไม่ได้เทียบกับ set.or.th โดยตรง
     "mai": """
-APP ARIN AU D DOD EASON ECF ETC GTV ICN INSET JUBILE KUMWEL KWM MOONG MVP NCL
-NETBAY PIS PPS PROEN PROS READY RT SAV SIMAT SORKON STC TIGER TM TPS UEC UREKA
-XPG YGG ZIGA
+88TH ABM ADB ADD AF AIRA AKP ALPHAX AMA AMARC APO APP ARIN ARIP ARROW ASN ASTR
+ATP30 AU AUCT BC BE8 BGT BIS BKA BLESS BM BOL BPS BSM BTC BTW BVG CAZ CEYE CFARM
+CHEWA CHIC CHOW CIG CLV CMO COLOUR COMAN CPANEL CPR CRD DEXON DHOUSE DIMET DOD
+DPAINT EFORL EMPIRE ETE EURO FLE FLOYD FPI FSMART FVC GCAP GFC GLORY GTB GTV HANN
+HARN HL HPT HYDRO I2 IDG IIG IMH IND IRCP IROYAL ITNS ITTHI IVF JAK JPARK JSP
+JUBILE K KASET KCC KCM KGEN KJL KK KTMS KUMWEL KWM LDC LEO LIT LTMH LTS MAGURO
+MBAX MCA MEB META MGI MGT MITSIB MMM MOONG MORE MOTHER MPJ MTW MUD NAT NCL NCP NDR
+NETBAY NPK NTF NTSC NUT PACO PANEL PDG PEER PHAT PHOL PIMO PIS PLANET PLT PMC
+POWER PPM PPS PRAPAT PRI PROEN PROS PSGC PTC QDC QLT QTCG QUICK READY RP RWI SAAM
+SAF SALEE SANKO SCL SECURE SEI SENX SFT SGF SIMAT SK SKIN SMART SMD100 SONIC SPTX
+SPVI SR SRS STC STOWER STP STX SVR SWC TAKUNI TATG TBN TERA THANA THMUI TIGER TM
+TMC TMI TMILL TMW TNDT TNH TNP TPCH TPL TPLAS TPS TQR TRP TRT TRV TURTLE TVDH TVT
+UBA UBIS UEC UKEM UMS UREKA VCOM VIBE VL VS WARRIX WASH WINMED WINNER XO YGG YONG
+YUASA ZIGA
 """.split(),
 
     # หุ้นเมกา — ชื่อบน Yahoo ใช้ชื่อย่อตรง ๆ ไม่ต้องเติมอะไร (ตรวจแล้ว 16/08/2026)
@@ -123,6 +139,17 @@ ZC=F ZS=F ZW=F KC=F SB=F CT=F CC=F LE=F
 TLT IEF SHY AGG BND TIP LQD HYG BNDX BWX IGOV EMB
 ^TNX ^TYX ^FVX ^IRX
 """.split(),
+}
+
+# ช่วงเวลาที่อยู่ในดัชนี {(กลุ่ม, ชื่อย่อ): (ตั้งแต่, ถึง)} ว่าง = ไม่จำกัด
+# แอปซ่อน/โชว์ตามวันที่เอง จึงใส่รอบถัดไปล่วงหน้าได้ทันทีที่ SET ประกาศ (กลาง มิ.ย. / กลาง ธ.ค.)
+# ขึ้นรอบใหม่: ลบตัวที่หมดช่วงออกจาก FALLBACK แล้วเขียน DATES ชุดใหม่แทน
+_IN, _OUT = ("2027-01-01", ""), ("", "2026-12-31")
+DATES = {
+    **{("SET50", s): _IN for s in "CBG CENTEL IRPC KCE SPRC".split()},
+    **{("SET50", s): _OUT for s in "LH MRDIYT OSP TIDLOR TLI".split()},
+    **{("SET100", s): _IN for s in "MBK PSL STPI TTW".split()},
+    **{("SET100", s): _OUT for s in "GFPT MOSHI QH TLI".split()},
 }
 
 # ชื่อไทยกำกับ — โชว์ในดรอปดาวน์ให้รู้ว่าตัวย่อคืออะไร (ว่าง = ใช้ตัวย่อตรง ๆ)
@@ -215,13 +242,16 @@ def save(by_group: dict[str, list[str]], sources: dict[str, str]) -> None:
     order = list(GROUPS) + [g for g in by_group if g not in GROUPS]
     with open(OUTPUT, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
-        w.writerow(["symbol", "group", "name"])
+        w.writerow(["symbol", "group", "name", "from", "until"])
         for g in order:
             # ดัชนี/สินค้าโภคภัณฑ์เรียงตามลำดับที่เขียนไว้ (ตัวสำคัญขึ้นก่อน)
             syms = by_group.get(g, [])
+            # ได้รายชื่อสดจาก SET/ไฟล์ผู้ใช้ = เป็นชุดปัจจุบันอยู่แล้ว ห้ามเอาช่วงเวลาเก่าไปกรองซ้ำ
+            dated = sources.get(g, "") not in ("SET API", "ไฟล์ที่ผู้ใช้ให้มา")
             syms = syms if g in ("Commodity", "Index", "Bond") else sorted(set(syms))
             for s in dict.fromkeys(syms):
-                w.writerow([s, g, NAMES.get(s, "")])
+                w.writerow([s, g, NAMES.get(s, ""),
+                            *(DATES.get((g, s), ("", "")) if dated else ("", ""))])
 
     print(f"\nเซฟแล้ว: {OUTPUT}")
     for g in order:

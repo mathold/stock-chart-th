@@ -212,11 +212,14 @@ def load_intraday(ticker: str, minutes: int) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=86400)
-def _symbol_groups(stamp: float) -> tuple[dict[str, list[str]], dict[str, str]]:
+def _symbol_groups(stamp: float, today: str) -> tuple[dict[str, list[str]], dict[str, str]]:
     """อ่าน symbols.csv → ({กลุ่ม: [ชื่อย่อ]}, {ชื่อย่อ: ชื่อไทย})
 
     `stamp` = เวลาแก้ไขไฟล์ ใส่ไว้เป็นส่วนหนึ่งของคีย์ cache เฉย ๆ
     เพิ่มหุ้น/กลุ่มใหม่ในไฟล์แล้วดรอปดาวน์อัปเดตทันที ไม่ต้องรอ cache 24 ชม. หมดอายุ
+
+    `today` (YYYY-MM-DD) = กรองคอลัมน์ from/until — SET50/SET100 เปลี่ยนชุดทุก 1 ม.ค./1 ก.ค.
+    ใส่รอบใหม่ไว้ล่วงหน้าได้ ถึงวันแล้วดรอปดาวน์สลับเอง
 
     เรียงตามลำดับในไฟล์ (ดัชนี/สินค้าโภคภัณฑ์เรียงตัวสำคัญขึ้นก่อน)
     ไฟล์รุ่นเก่าที่มีแต่คอลัมน์ symbol ก็ยังอ่านได้ (นับเป็นกลุ่ม SET100 ทั้งหมด)
@@ -235,6 +238,8 @@ def _symbol_groups(stamp: float) -> tuple[dict[str, list[str]], dict[str, str]]:
         sym = (r.get(key) or "").strip().upper()
         if not sym:
             continue
+        if today < (r.get("from") or "") or today > (r.get("until") or "9999"):
+            continue
         g = groups.setdefault((r.get("group") or "SET100").strip(), [])
         if sym not in g:
             g.append(sym)
@@ -249,7 +254,7 @@ def _symbol_groups(stamp: float) -> tuple[dict[str, list[str]], dict[str, str]]:
 
 def symbol_groups() -> tuple[dict[str, list[str]], dict[str, str]]:
     stamp = os.path.getmtime(SYMBOLS_CSV) if os.path.exists(SYMBOLS_CSV) else 0.0
-    return _symbol_groups(stamp)
+    return _symbol_groups(stamp, f"{d.now_bkk():%Y-%m-%d}")
 
 
 def candidates_for(symbol: str, market: str | None = None) -> list[str]:
@@ -275,13 +280,15 @@ def candidates_for(symbol: str, market: str | None = None) -> list[str]:
 
 
 def index_gaps(ticker: str, days: int = 10) -> list[str]:
-    """วันทำการล่าสุดที่ดัชนีไม่มีแท่ง — เทียบกับวันที่ TDEX มีซื้อขาย
+    """วันทำการล่าสุดที่ดัชนีไม่มีแท่ง — เทียบกับวันที่ TDEX มีซื้อขายจริง
 
-    Yahoo ทำแท่งดัชนีหายบางวัน (เจอ 16/12/2026) แกน X เป็นข้อความจึงมองไม่เห็นช่องว่าง
+    ต้องดูวอลุ่มด้วย: Yahoo แถมแท่งวอลุ่ม 0 ของ TDEX มาในวันหยุดตลาด
+    (16/12/2026 ตลาดหยุดพิเศษ เคยขึ้นเตือนผิดว่าข้อมูลหาย)
     """
     idx, ref = load_daily(ticker), load_daily("TDEX.BK")
     if idx.empty or ref.empty:
         return []
+    ref = ref[ref["Volume"] > 0]
     have = {t.date() for t in idx.index}
     return [f"{t:%d/%m}" for t in ref.index[-days:]
             if t.date() not in have and t.date() < d.now_bkk().date()]
