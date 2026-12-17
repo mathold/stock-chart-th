@@ -112,7 +112,7 @@ def panel_meta(full: pd.DataFrame, shown: pd.DataFrame, tf: str, ticker: str,
     nice = "%d/%m/%y %H:%M" if tf.endswith("m") else "%m/%Y" if tf == "Month" else "%d/%m/%y"
     return {"tf": tf, "axis": (1, 2, 7, 8)[pos], "x": labels,
             "lab": [t.strftime(nice) for t in cut.index],
-            "s": _ms(s), "e": _ms(e), "c": [float(v) for v in cut["Close"]],
+            "s": _ms(s), "e": _ms(e), **{k[0].lower(): [float(v) for v in cut[k]] for k in ("Open", "High", "Low", "Close")},
             "min": _ms(fs[:1])[0], "max": _ms(fe[-1:])[0],
             "shifted": len(shown) < len(full)}
 

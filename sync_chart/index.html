@@ -7,23 +7,38 @@
   #ov { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
   .band { position: absolute; background: rgba(255,152,0,.20); border: 1px solid rgba(230,110,0,.95);
           border-width: 0 1px; box-sizing: border-box; min-width: 2px; }
-  .chip { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; font-size: 11px;
-          background: #E66E00; color: #fff; padding: 2px 6px; border-radius: 4px; }
+  /* ข้อมูลของแท่งที่ชี้ — อยู่มุมซ้ายล่างของแถวล่างสุด (RSI / MCD) จะได้ไม่บังแท่งเทียน */
+  .chip { position: absolute; transform: translateY(-100%); font-size: 11px; line-height: 1.25;
+          background: rgba(200,90,0,.92); color: #fff; padding: 2px 6px; border-radius: 4px; }
   .none { background: #666; }
+  /* กล่องลอยของ Plotly เองทับแท่งเทียน — ปิด แล้วใช้ .chip แทน */
+  .hoverlayer { display: none; }
   .old  { position: absolute; transform: translate(-100%, -100%); white-space: nowrap; font-size: 10px;
           background: #5B3FA8; color: #fff; padding: 2px 6px; border-radius: 4px; }
+  /* เส้นแนวนอน + ป้ายราคาที่แกนขวา */
+  .hl  { position: absolute; height: 0; border-top: 1px dashed #E66E00; }
+  .tag { position: absolute; transform: translateY(-50%); white-space: nowrap; font-size: 11px;
+         background: #E66E00; color: #fff; padding: 2px 5px; border-radius: 3px; }
+  /* ที่จับลาก — เป็นวงแหวนโปร่ง มองเห็นแท่งข้างใต้ · touch-action กันหน้าเว็บเลื่อนตามนิ้ว */
+  #ring, #grip { display: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #ring { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; box-sizing: border-box;
+          border: 2px solid #E66E00; border-radius: 50%; cursor: move; }
+  #grip { cursor: ns-resize; padding: 5px 6px; }
   #reset { position: absolute; top: 4px; left: 42%; display: none; font-size: 13px; padding: 5px 12px;
            border: 1px solid #E66E00; border-radius: 6px; background: #fff; color: #B85600; cursor: pointer; }
   #msg { position: absolute; top: 45%; width: 100%; text-align: center; color: #888; }
 </style></head>
 <body><div id="wrap"><div id="gd"></div><div id="ov"></div>
+<div id="ring"></div><div id="grip" class="tag"></div>
 <button id="reset">✕ ล้าง / กลับไปล่าสุด</button><div id="msg">กำลังโหลดกราฟ...</div></div>
 <script>
 // กราฟ 4 จอที่ชี้ช่วงเวลาเดียวกันทุกช่อง
-// เมาส์ชี้ = ขีดชั่วคราว · แตะ/คลิก = ปักค้าง + เลื่อนช่องอื่นไปหาช่วงนั้น
+// เมาส์ชี้ = เส้นกากบาทวิ่งตาม · แตะ/คลิก = ปักค้าง + เลื่อนช่องอื่นไปหาช่วงนั้น
+// ปักแล้วจับวงกลมลากได้ทุกทิศ · จับป้ายราคาลากขึ้นลงอย่างเดียว
 // ช่วงที่อยู่นอกแท่งที่โหลดมา ส่งกลับไปให้ Python ตัดหน้าต่างข้อมูลใหม่ (ดู sync_chart.py)
 var gd = document.getElementById('gd'), ov = document.getElementById('ov'),
-    btn = document.getElementById('reset');
+    btn = document.getElementById('reset'), ring = document.getElementById('ring'),
+    grip = document.getElementById('grip');
 var P = [], args = null, pin = null, hover = null, lastFig = null, lastSym = null, bound = false, ready = null;
 
 function post(type, data) {
@@ -63,6 +78,26 @@ function ax(n) { return gd._fullLayout['xaxis' + (n === 1 ? '' : n)]; }
 function ay(n) { return gd._fullLayout['yaxis' + (n === 1 ? '' : n)]; }
 function cat(p, i) { return ax(p.axis)._categories.indexOf(p.x[i]); }
 function fmt(v) { return v.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+// ค่าของเส้นชื่อ name (MACD / Signal / RSI7) ในแถวที่ off ของช่อง p — โหมด My Signal ไม่มี ได้ null
+function line(p, off, name, i) {
+  var id = 'x' + (p.axis + off), t = gd._fullData.filter(function (d) {
+    return d.type === 'scatter' && d.xaxis === id && d.name.indexOf(name) === 0; })[0];
+  var v = t && t.y && t.y[i];
+  return typeof v === 'number' && isFinite(v) ? v : null;
+}
+function info(p, a, b) {
+  var hi = -Infinity, lo = Infinity, i, n = b - a + 1;
+  for (i = a; i <= b; i++) { hi = Math.max(hi, p.h[i]); lo = Math.min(lo, p.l[i]); }
+  var out = (n === 1 ? p.lab[a] : p.lab[a] + ' – ' + p.lab[b] + ' (' + n + ' แท่ง)') +
+    '  O ' + fmt(p.o[a]) + '  H ' + fmt(hi) + '  L ' + fmt(lo) + '  C ' + fmt(p.c[b]);
+  if (n === 1) {
+    var m = line(p, 2, 'MACD', a), g = line(p, 2, 'Signal', a), r = line(p, 4, 'RSI', a);
+    if (m !== null) out += '  MACD ' + m.toFixed(3);
+    if (g !== null) out += '  SIG ' + g.toFixed(3);
+    if (r !== null) out += '  RSI ' + r.toFixed(1);
+  }
+  return out;
+}
 function add(cls, st, text) {
   var el = document.createElement('div'); el.className = cls;
   for (var k in st) el.style[k] = st[k] + 'px';
@@ -70,49 +105,79 @@ function add(cls, st, text) {
   ov.appendChild(el); return el;
 }
 
+// เส้นแนวนอนของช่อง p ที่ระดับ t.v — แถวราคาขีดระดับเดียวกันทุกช่อง แถวอื่นขีดเฉพาะช่องที่ชี้
+function level(p, t) {
+  if (t.off && p.tf !== t.tf) return null;
+  var xa = ax(p.axis), ya = ay(p.axis + t.off), y = ya && ya.d2p(t.v);
+  if (!ya || !isFinite(y) || y < 0 || y > ya._length) return null;
+  return {L: xa._offset, R: xa._offset + xa._length, y: ya._offset + y,
+          text: t.off === 0 ? fmt(t.v) : t.v.toFixed(t.off === 2 ? 3 : 1)};
+}
+function drawLevel(p, t) {
+  var h = level(p, t); if (!h) return;
+  add('hl', {left: h.L, top: h.y, width: h.R - h.L});
+  if (hover || p.tf !== t.tf) add('tag', {left: h.R + 2, top: h.y}, h.text);
+}
+// ที่จับลากอยู่ตรงจุดที่ปักไว้เสมอ (แยกจาก #ov เพราะ #ov ถูกล้างทุกครั้งที่ขยับ)
+function drawHandles() {
+  var p = pin && P.filter(function (q) { return q.tf === pin.tf; })[0],
+      h = p && level(p, pin), m = p && match(p, pin), x = null;
+  if (h && m) {
+    x = h.L + ax(p.axis).l2p(cat(p, m[0]));
+    if (x < h.L || x > h.R) x = null;
+  }
+  ring.style.display = x !== null ? 'block' : 'none';
+  grip.style.display = h && !hover ? 'block' : 'none';
+  if (x !== null) { ring.style.left = x + 'px'; ring.style.top = h.y + 'px'; }
+  if (h) { grip.style.left = (h.R + 2) + 'px'; grip.style.top = h.y + 'px'; grip.textContent = h.text; }
+}
+
 function draw() {
   ov.textContent = '';
   if (!gd._fullLayout) return;
   var t = hover || pin, old = P.some(function (p) { return p.shifted; });
   btn.style.display = pin || old ? 'block' : 'none';
+  drawHandles();
   P.forEach(function (p) {
+    if (t) drawLevel(p, t);
     var xa = ax(p.axis), y1 = ay(p.axis), y3 = ay(p.axis + 4);
     if (!xa || !y1 || !y3 || !p.x.length) return;
     var L = xa._offset, R = L + xa._length, top = y1._offset, bot = y3._offset + y3._length,
-        base = y1._offset + y1._length - 3;
-    if (p.shifted) add('old', {left: R - 3, top: base}, 'ย้อนหลัง ถึง ' + p.lab[p.lab.length - 1]);
+        y2 = ay(p.axis + 2), box = {left: L + 2, top: bot - 2, maxWidth: R - L - 16};
+    if (p.shifted) add('old', {left: R - 3, top: y2._offset + y2._length - 2}, 'ย้อนหลัง ถึง ' + p.lab[p.lab.length - 1]);
     if (!t) return;
     var m = match(p, t);
     if (!m) {
-      add('chip none', {left: (L + R) / 2, top: base},
+      add('chip none', box,
           cut(p, t) ? 'อยู่นอกจอ — แตะเพื่อเลื่อนไป' : 'ไม่มีข้อมูลช่วงนี้');
       return;
     }
     var a = L + xa.l2p(cat(p, m[0]) - .5), b = L + xa.l2p(cat(p, m[1]) + .5);
     if (b < L || a > R) {
-      add('chip none', {left: (L + R) / 2, top: base}, 'อยู่นอกจอ — แตะเพื่อเลื่อนไป'); return;
+      add('chip none', box, 'อยู่นอกจอ — แตะเพื่อเลื่อนไป'); return;
     }
     a = Math.max(a, L); b = Math.min(b, R);
     add('band', {left: a, top: top, width: Math.max(b - a, 2), height: bot - top});
-    var n = m[1] - m[0] + 1;
-    var c = add('chip', {left: 0, top: base}, n === 1
-      ? p.lab[m[0]] + ' · ปิด ' + fmt(p.c[m[0]])
-      : p.lab[m[0]] + ' – ' + p.lab[m[1]] + ' · ' + n + ' แท่ง');
-    var w = c.offsetWidth / 2 + 2;
-    c.style.left = Math.min(Math.max((a + b) / 2, L + w), R - w) + 'px';
-    if (p.shifted) c.style.top = (base - 20) + 'px';
+    add('chip', box, info(p, m[0], m[1]));
   });
 }
 
-// จุดที่แตะ → ช่วงเวลาของแท่งนั้น
-function pick(ev) {
-  var pt = ev.points && ev.points[0]; if (!pt || !pt.xaxis) return null;
-  var n = +(pt.xaxis._id.slice(1) || 1);
+// ตำแหน่งบนจอ → {ช่อง, ช่วงเวลาของแท่ง, แถว, ระดับ} · keep = ลากอยู่ ให้เกาะช่อง/แถวเดิม
+function at(cx, cy, keep) {
+  if (!gd._fullLayout) return null;
+  var b = gd.getBoundingClientRect(), x = cx - b.left, y = cy - b.top;
   for (var k = 0; k < P.length; k++) {
-    var d = n - P[k].axis;
-    if (d === 0 || d === 2 || d === 4) {
-      var i = P[k].x.indexOf(pt.x);
-      return i < 0 ? null : {tf: P[k].tf, s: P[k].s[i], e: P[k].e[i]};
+    var p = P[k], xa = ax(p.axis);
+    if (!xa || !xa._categories || (keep && p.tf !== keep.tf)) continue;
+    for (var off = 0; off <= 4; off += 2) {
+      if (keep && off !== keep.off) continue;
+      var ya = ay(p.axis + off), px = x - xa._offset, py = y - ya._offset;
+      if (keep) { px = Math.min(Math.max(px, 0), xa._length); py = Math.min(Math.max(py, 0), ya._length); }
+      if (px < 0 || px > xa._length || py < 0 || py > ya._length) continue;
+      var n = xa._categories.length, c = Math.min(Math.max(Math.round(xa.p2l(px)), 0), n - 1),
+          i = p.x.indexOf(xa._categories[c]);
+      if (i < 0) return null;
+      return {tf: p.tf, s: p.s[i], e: p.e[i], off: off, v: ya.p2d(py)};
     }
   }
   return null;
@@ -131,17 +196,57 @@ function bringIntoView() {
   if (Object.keys(up).length) Plotly.relayout(gd, up);
 }
 
+// ปักแล้ว: เลื่อนช่องอื่นมาที่ช่วงนั้น ช่องไหนต้องใช้แท่งที่ยังไม่ได้โหลดให้ขอ Python
+function settle() {
+  var far = P.filter(function (p) { return p.tf !== pin.tf && cut(p, pin); })
+             .map(function (p) { return p.tf; });
+  bringIntoView(); draw();
+  if (far.length) send({symbol: args.symbol, s: pin.s, e: pin.e, shift: far});
+}
+
+var queued = false;
+function later() {
+  if (queued) return; queued = true;
+  requestAnimationFrame(function () { queued = false; draw(); });
+}
+
+// จับลาก: both = ทุกทิศ · ไม่งั้นขึ้นลงอย่างเดียว
+function draggable(el, both) {
+  var from = null;
+  el.addEventListener('pointerdown', function (e) {
+    e.preventDefault(); el.setPointerCapture(e.pointerId); hover = null;
+    from = {x: e.clientX, y: e.clientY, s: pin.s};
+    var b = el.getBoundingClientRect();            // จับตรงไหนของวงก็ไม่กระโดด
+    from.dx = b.left + b.width / 2 - e.clientX; from.dy = b.top + b.height / 2 - e.clientY;
+  });
+  el.addEventListener('pointermove', function (e) {
+    if (!from) return;
+    var t = at(e.clientX + from.dx, e.clientY + from.dy, pin); if (!t) return;
+    if (!both) { t.s = pin.s; t.e = pin.e; }
+    pin = t; later();
+  });
+  function end() {
+    if (!from) return;
+    var moved = pin && pin.s !== from.s; from = null;
+    if (moved) settle(); else later();
+  }
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+}
+draggable(ring, true); draggable(grip, false);
+
 function bind() {
   bound = true;
-  gd.on('plotly_hover', function (ev) { hover = pick(ev); draw(); });
-  gd.on('plotly_unhover', function () { hover = null; draw(); });
-  gd.on('plotly_click', function (ev) {
-    var t = pick(ev); if (!t) return;
-    pin = t; hover = null;
-    var far = P.filter(function (p) { return p.tf !== t.tf && cut(p, t); })
-               .map(function (p) { return p.tf; });
-    bringIntoView(); draw();
-    if (far.length) send({symbol: args.symbol, s: t.s, e: t.e, shift: far});
+  var down = null;
+  gd.addEventListener('pointerdown', function (e) { down = e; }, true);
+  gd.addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    hover = e.buttons ? null : at(e.clientX, e.clientY); later();
+  });
+  gd.addEventListener('pointerleave', function () { hover = null; later(); });
+  gd.on('plotly_click', function () {
+    var t = down && at(down.clientX, down.clientY); if (!t) return;
+    pin = t; settle();
   });
   gd.on('plotly_afterplot', draw);
   gd.on('plotly_relayouting', function () { hover = null; draw(); });
